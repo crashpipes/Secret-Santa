@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tirage au sort du Secret Santa</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#173f35;color:#1c2421;font:1.05rem/1.5 system-ui,sans-serif;padding:2rem 1rem}
+main{max-width:30rem;margin:auto;background:#fff;border-radius:6px 6px 22px 22px;padding:1.5rem;border-top:14px solid #b3263a}
+main::before{content:"";display:block;width:18px;height:18px;border-radius:50%;background:#173f35;margin:0 auto 1rem}
+h1{font:700 1.9rem/1.15 Georgia,serif;text-align:center;margin:0 0 1rem}
+textarea,input{width:100%;margin-bottom:.4rem;min-height:3rem;font:inherit;padding:.7rem;border:2px solid #9aaba5;border-radius:6px}
+button{font:inherit;font-weight:600;background:#b3263a;color:#fff;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #e0a526;outline-offset:2px}
+.large{width:100%;margin-top:.8rem}
+ul{list-style:none;padding:0}
+li{display:flex;justify-content:space-between;align-items:center;gap:.8rem;padding:.6rem 0;border-bottom:1px dashed #9aaba5;overflow-wrap:anywhere}
+li button{flex:none;background:#173f35}
+#erreur{color:#b3263a;font-weight:600}
+#nom{font:700 2.4rem Georgia,serif;text-align:center;color:#b3263a;overflow-wrap:anywhere}
+textarea{min-height:11rem}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+// À REMPLIR avec les deux valeurs de ton projet Supabase
+const SUPABASE_URL = 'https://ldrvfixzadbioxqijccz.supabase.co';
+const SUPABASE_CLE = 'sb_publishable_ZrfrYIQh5QyG2yliKuGZyg_cfOV4Kyx'; // jamais la clé « secret »
+
+const app = document.getElementById('app');
+
+function el(balise, texte, parent = app) {
+  const e = document.createElement(balise);
+  e.textContent = texte;
+  parent.append(e);
+  return e;
+}
+
+async function appeler(fonction, args) {
+  let rep;
+  try {
+    rep = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fonction, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_CLE, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args)
+    });
+  } catch { throw new Error('Connexion impossible. Vérifie ton réseau et la configuration du site.'); }
+  const data = await rep.json().catch(() => null);
+  if (!rep.ok) throw new Error(data && data.code === 'P0001' ? data.message : 'Le site est mal configuré ou indisponible.');
+  return data;
+}
+
+// Jeton propre à cet appareil : il permet de revoir son résultat
+function jeton(cle) {
+  let j;
+  try { j = localStorage.getItem(cle); } catch {}
+  if (!j) {
+    j = crypto.randomUUID();
+    try { localStorage.setItem(cle, j); } catch {}
+  }
+  return j;
+}
+
+function formulaire(champ, libelle, action) {
+  champ.setAttribute('aria-label', champ.placeholder);
+  const bouton = el('button', libelle);
+  bouton.className = 'large';
+  const erreur = el('p', '');
+  erreur.id = 'erreur';
+  erreur.setAttribute('role', 'alert');
+  bouton.onclick = async () => {
+    bouton.disabled = true;
+    erreur.textContent = '';
+    try { await action(); }
+    catch (e) { erreur.textContent = e.message; }
+    bouton.disabled = false;
+  };
+}
+
+function organisateur() {
+  el('h1', 'Créer un Secret Santa');
+  el('p', 'Écris un prénom par ligne (3 minimum), le tien compris.');
+  const zone = el('textarea', '');
+  zone.placeholder = 'Prénoms des participants';
+  const sortie = el('div', '');
+  formulaire(zone, 'Créer le lien du groupe', async () => {
+    const prenoms = zone.value.split('\n').map(n => n.trim().normalize()).filter(Boolean);
+    const id = await appeler('creer_groupe', { prenoms });
+    const lien = location.href.split('#')[0] + '#' + id;
+    sortie.textContent = '';
+    el('p', 'Envoie ce lien à tout le groupe :', sortie);
+    el('p', lien, sortie).style.overflowWrap = 'anywhere';
+    const b = el('button', 'Copier le lien', sortie);
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(lien); b.textContent = 'Lien copié'; }
+      catch { b.textContent = 'Copie le lien affiché à la main'; }
+    };
+  });
+  app.append(sortie);
+}
+
+function participant(groupe) {
+  el('h1', 'Secret Santa');
+  const texte = el('p', 'Entre ton prénom, à l’abri des regards.');
+  const champ = el('input', '');
+  champ.placeholder = 'Ton prénom';
+  formulaire(champ, 'Tirer au sort', async () => {
+    const p = champ.value.trim().normalize();
+    if (!p) throw new Error('Entre ton prénom.');
+    const cible = await appeler('tirer', { g: groupe, p, j: jeton(groupe + ':' + p.toLowerCase()) });
+    app.textContent = '';
+    el('h1', 'Tu offres un cadeau à');
+    el('p', cible).id = 'nom';
+    const cacher = el('button', 'Cacher');
+    cacher.className = 'large';
+    cacher.onclick = () => location.reload();
+  });
+}
+
+location.hash.length > 1 ? participant(location.hash.slice(1)) : organisateur();
+onhashchange = () => location.reload();
+</script>
+</body>
+</html>
